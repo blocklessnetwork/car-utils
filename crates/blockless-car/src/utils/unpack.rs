@@ -4,7 +4,7 @@ use std::io::Write;
 use std::path::Path;
 use std::path::PathBuf;
 
-use cid::Cid;
+use ipld::cid::Cid;
 
 use crate::error::CarError;
 use crate::unixfs::{FileType, UnixFs};

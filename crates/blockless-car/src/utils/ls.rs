@@ -1,11 +1,10 @@
 use std::collections::{HashMap, VecDeque};
 
-use cid::Cid;
-use ipld::raw::RawCodec;
+use ipld::cid::Cid;
 
 use crate::{
     error::CarError,
-    reader::CarReader,
+    reader::{CarReader, RAW_CODE},
     unixfs::{FileType, UnixFs},
     Ipld,
 };
@@ -20,7 +19,7 @@ where
     F: Fn(&Cid, &str),
 {
     let mut cache: HashMap<Cid, String> = HashMap::new();
-    let raw_code: u64 = RawCodec.into();
+    let raw_code: u64 = RAW_CODE;
     while let Some(file_cid) = vecq.pop_front() {
         let codec = file_cid.codec();
         let file_n = cache

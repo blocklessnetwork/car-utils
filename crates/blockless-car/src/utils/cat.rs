@@ -4,7 +4,7 @@ use std::{
     str::FromStr,
 };
 
-use cid::Cid;
+use ipld::cid::Cid;
 
 use crate::{error::CarError, reader::CarReader, unixfs::UnixFs, Ipld};
 

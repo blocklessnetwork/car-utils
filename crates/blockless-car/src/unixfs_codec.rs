@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use cid::Cid;
+use ipld::cid::Cid;
 use quick_protobuf::{BytesReader, MessageRead, MessageWrite, Writer};
 
 use crate::{
@@ -14,8 +14,8 @@ use crate::{
 impl Decoder<UnixFs> for Ipld {
     fn decode(&self) -> Result<UnixFs, CarError> {
         match self {
-            ipld::Ipld::Map(ref m) => {
-                let mut unix_fs: UnixFs = if let Some(ipld::Ipld::Bytes(data)) = m.get("Data") {
+            Ipld::Map(ref m) => {
+                let mut unix_fs: UnixFs = if let Some(Ipld::Bytes(data)) = m.get("Data") {
                     let mut reader = BytesReader::from_bytes(data);
                     Data::from_reader(&mut reader, data)
                         .map(|d| d.into())
@@ -23,20 +23,20 @@ impl Decoder<UnixFs> for Ipld {
                 } else {
                     return Err(CarError::Parsing("ipld format error".into()));
                 };
-                if let Some(ipld::Ipld::List(links)) = m.get("Links") {
+                if let Some(Ipld::List(links)) = m.get("Links") {
                     links.iter().for_each(|l| {
-                        if let ipld::Ipld::Map(ref m) = l {
-                            let cid = if let Some(ipld::Ipld::Link(cid)) = m.get("Hash") {
+                        if let Ipld::Map(ref m) = l {
+                            let cid = if let Some(Ipld::Link(cid)) = m.get("Hash") {
                                 *cid
                             } else {
                                 return;
                             };
-                            let name = if let Some(ipld::Ipld::String(name)) = m.get("Name") {
+                            let name = if let Some(Ipld::String(name)) = m.get("Name") {
                                 name.clone()
                             } else {
                                 String::new()
                             };
-                            let size = if let Some(ipld::Ipld::Integer(size)) = m.get("Tsize") {
+                            let size = if let Some(Ipld::Integer(size)) = m.get("Tsize") {
                                 *size as u64
                             } else {
                                 0

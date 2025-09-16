@@ -1,7 +1,7 @@
 use super::{CarWriter, WriteStream};
 use crate::{error::CarError, header::CarHeader};
-use cid::Cid;
 use integer_encoding::VarIntWriter;
+use ipld::cid::Cid;
 
 // how many bytes to read at once from stream
 const BUFFER_SIZE: usize = 10240;
@@ -39,7 +39,7 @@ impl<W> CarWriter for CarWriterV1<W>
 where
     W: std::io::Write + std::io::Seek,
 {
-    fn write_block<T>(&mut self, cid: cid::Cid, data: T) -> Result<(), CarError>
+    fn write_block<T>(&mut self, cid: Cid, data: T) -> Result<(), CarError>
     where
         T: AsRef<[u8]>,
     {
@@ -144,21 +144,21 @@ where
 mod test {
     use std::io::Cursor;
 
-    use ipld_cbor::DagCborCodec;
+    use ipld_cbor::DAG_CBOR_CODE;
 
     use crate::header::{CarHeader, CarHeaderV1};
     use crate::reader::{CarReader, CarReaderV1};
 
     use super::*;
-    use cid::multihash::{Code::Blake2b256, MultihashDigest};
-    use cid::Cid;
+    use ipld::cid::Cid;
+    use multihash_codetable::{Code, MultihashDigest};
 
     #[test]
     fn test_writer_read_v1() {
-        let digest_test = Blake2b256.digest(b"test");
-        let cid_test1 = Cid::new_v1(DagCborCodec.into(), digest_test);
-        let digest_test2 = Blake2b256.digest(b"test2");
-        let cid_test2 = Cid::new_v1(DagCborCodec.into(), digest_test2);
+        let digest_test = Code::Blake2b256.digest(b"test");
+        let cid_test1 = Cid::new_v1(DAG_CBOR_CODE, digest_test);
+        let digest_test2 = Code::Blake2b256.digest(b"test2");
+        let cid_test2 = Cid::new_v1(DAG_CBOR_CODE, digest_test2);
         let header = CarHeader::V1(CarHeaderV1::new(vec![cid_test2]));
         let mut buffer = Vec::new();
         let mut buf = Cursor::new(&mut buffer);

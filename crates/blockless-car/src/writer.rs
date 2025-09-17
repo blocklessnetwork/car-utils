@@ -1,10 +1,9 @@
-use cid::Cid;
-use ipld::{pb::DagPbCodec, prelude::Codec};
+use ipld::cid::Cid;
 
 use crate::{
     error::CarError,
     utils::{empty_pb_cid, pb_cid},
-    CarHeader, Ipld,
+    CarHeader, Ipld, MultihashCode,
 };
 
 mod writer_v1;
@@ -30,18 +29,17 @@ pub trait CarWriter {
         R: std::io::Read + std::io::Seek,
         F: FnMut(WriteStream) -> Option<Result<Cid, CarError>>;
 
-    fn write_ipld(&mut self, ipld: Ipld, hasher_codec: multicodec::Codec) -> Result<Cid, CarError> {
+    fn write_ipld(&mut self, ipld: Ipld, hasher_code: MultihashCode) -> Result<Cid, CarError> {
         match ipld {
             Ipld::Bytes(buf) => {
-                let file_cid = crate::utils::raw_cid(&buf, hasher_codec);
+                let file_cid = crate::utils::raw_cid(&buf, hasher_code);
                 self.write_block(file_cid, &buf)?;
                 Ok(file_cid)
             }
-            fs_ipld @ ipld::Ipld::Map(_) => {
-                let bs: Vec<u8> = DagPbCodec
-                    .encode(&fs_ipld)
-                    .map_err(|e| CarError::Parsing(e.to_string()))?;
-                let cid = pb_cid(&bs, hasher_codec);
+            fs_ipld @ Ipld::Map(_) => {
+                let bs: Vec<u8> =
+                    ipld_pb::from_ipld(&fs_ipld).map_err(|e| CarError::Parsing(e.to_string()))?;
+                let cid = pb_cid(&bs, hasher_code);
                 self.write_block(cid, &bs)?;
                 Ok(cid)
             }
@@ -63,13 +61,13 @@ where
 
 pub fn new_v1_default_roots<W>(
     inner: W,
-    hasher_codec: multicodec::Codec,
+    hasher_code: MultihashCode,
 ) -> Result<impl CarWriter, CarError>
 where
     W: std::io::Write + std::io::Seek,
 {
     Ok(CarWriterV1::new(
         inner,
-        CarHeader::new_v1(vec![empty_pb_cid(hasher_codec)]),
+        CarHeader::new_v1(vec![empty_pb_cid(hasher_code)]),
     ))
 }

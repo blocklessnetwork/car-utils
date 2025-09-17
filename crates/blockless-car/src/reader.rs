@@ -1,5 +1,4 @@
-use cid::Cid;
-use ipld::raw::RawCodec;
+use ipld::cid::Cid;
 
 mod reader_v1;
 use crate::{error::CarError, header::CarHeader, section::Section, unixfs::UnixFs, Ipld};
@@ -11,6 +10,7 @@ use std::{
 
 pub(crate) use reader_v1::CarReaderV1;
 
+pub(crate) const RAW_CODE: u64 = 0x55;
 const MAX_ALLOWED_SECTION_SIZE: usize = 32 << 20;
 
 pub fn read_block<R>(mut reader: R) -> Result<Option<Vec<u8>>, CarError>
@@ -78,7 +78,7 @@ pub trait CarReader {
         searchq: &mut VecDeque<Cid>,
         f: &str,
     ) -> Result<Cid, CarError> {
-        let raw_code: u64 = RawCodec.into();
+        let raw_code: u64 = RAW_CODE;
         while let Some(root_cid) = searchq.pop_front() {
             let codec = root_cid.codec();
             if codec == raw_code {

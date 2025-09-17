@@ -1,10 +1,10 @@
 use crate::error::UtilError;
-use blockless_car::utils::pack_files;
+use blockless_car::{MultihashCode, utils::pack_files};
 use std::path::Path;
 
 #[allow(non_camel_case_types)]
 #[derive(clap::ValueEnum, Clone, Debug)]
-enum HasherCodec {
+enum HasherCode {
     Sha2_256,
     Blake2b_256,
 }
@@ -19,7 +19,7 @@ pub struct PackCommand {
         help = "The hashing algorithm to use",
         default_value = "sha2-256"
     )]
-    hasher_codec: HasherCodec,
+    hasher_codec: HasherCode,
 
     #[clap(
         help = "Wrap the file (applies to files only).",
@@ -39,8 +39,8 @@ impl PackCommand {
     pub(crate) fn execute(&self) -> Result<(), UtilError> {
         let file = std::fs::File::create(self.output.as_ref() as &Path).unwrap(); // todo handle error
         let hasher_codec = match self.hasher_codec {
-            HasherCodec::Sha2_256 => multicodec::Codec::Sha2_256,
-            HasherCodec::Blake2b_256 => multicodec::Codec::Blake2b_256,
+            HasherCode::Sha2_256 => MultihashCode::Sha2_256,
+            HasherCode::Blake2b_256 => MultihashCode::Blake2b256,
         };
         pack_files(
             self.source.as_ref() as &Path,

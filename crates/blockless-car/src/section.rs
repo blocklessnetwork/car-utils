@@ -1,8 +1,7 @@
 #![allow(unused)]
 use std::io::{Read, Seek, SeekFrom};
 
-use cid::Cid;
-use ipld::Block;
+use ipld::cid::Cid;
 
 use crate::{error::CarError, Ipld};
 
@@ -35,8 +34,16 @@ impl Section {
         T: Seek + Read,
     {
         let data = self.read_data(&mut seeker)?;
-        let block = Block::<ipld::DefaultParams>::new(self.cid, data).unwrap();
-        block.ipld().map_err(|e| CarError::Parsing(e.to_string()))
+        dbg!(&data);
+        match self.cid.codec() {
+            ipld_cbor::DAG_CBOR_CODE => {
+                ipld_cbor::from_slice(&data).map_err(|e| CarError::Parsing(e.to_string()))
+            }
+            ipld_pb::DAG_PB_CODE => {
+                ipld_pb::to_ipld(&data).map_err(|e| CarError::Parsing(e.to_string()))
+            }
+            codec => Err(CarError::Parsing(format!("unknown codec: {codec}"))),
+        }
     }
 
     #[inline(always)]

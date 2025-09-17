@@ -1,10 +1,9 @@
-use cid::Cid;
+use ipld::cid::Cid;
+use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Clone, PartialEq, Eq, Default, ipld::DagCbor)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, Deserialize, Serialize)]
 pub struct CarHeaderV1 {
-    #[ipld]
     pub roots: Vec<Cid>,
-    #[ipld]
     pub version: u64,
 }
 
@@ -23,20 +22,18 @@ impl From<Vec<Cid>> for CarHeaderV1 {
 #[cfg(test)]
 mod test {
     use super::*;
-    use cid::multihash::{Code::Blake2b256, MultihashDigest};
-    use cid::Cid;
-    use ipld::codec::{Decode, Encode};
-    use ipld_cbor::DagCborCodec;
+    use ipld::cid::Cid;
+    use ipld_cbor::DAG_CBOR_CODE;
+    use multihash_codetable::{Code, MultihashDigest};
 
     #[test]
     fn test_head_v1() {
-        let digest = Blake2b256.digest(b"test");
-        let cid = Cid::new_v1(DagCborCodec.into(), digest);
-        let mut bytes = Vec::new();
+        let digest = Code::Blake2b256.digest(b"test");
+        let cid = Cid::new_v1(DAG_CBOR_CODE, digest);
         let header = CarHeaderV1::new(vec![cid]);
-        header.encode(DagCborCodec, &mut bytes).unwrap();
+        let bytes = ipld_cbor::to_vec(&header).unwrap();
         assert_eq!(
-            CarHeaderV1::decode(DagCborCodec, &mut std::io::Cursor::new(&bytes)).unwrap(),
+            ipld_cbor::from_slice::<CarHeaderV1>(&bytes).unwrap(),
             header
         );
     }

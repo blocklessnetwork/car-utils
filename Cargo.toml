@@ -9,4 +9,4 @@ package.version = "0.3.2"
 opt-level = 2
 
 [workspace.dependencies]
-blockless-car = {default-features = false , version = "0.3.2"}
+blockless-car = {default-features = false , version = "0.3.2", path = "./crates/blockless-car"}

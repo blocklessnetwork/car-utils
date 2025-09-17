@@ -3,13 +3,12 @@ use std::io;
 
 pub(crate) use header_v1::CarHeaderV1;
 
-use cid::Cid;
-use ipld::prelude::Codec;
-use ipld_cbor::DagCborCodec;
+use ipld::cid::Cid;
+use serde::{Deserialize, Serialize};
 
 use crate::{error::CarError, reader::read_block};
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Deserialize, Serialize)]
 pub enum CarHeader {
     V1(CarHeaderV1),
     V2(),
@@ -41,9 +40,8 @@ impl CarHeader {
     }
 
     pub fn decode(buf: &[u8]) -> Result<CarHeader, CarError> {
-        let header: CarHeaderV1 = DagCborCodec
-            .decode(buf)
-            .map_err(|e| CarError::Parsing(e.to_string()))?;
+        let header: CarHeaderV1 =
+            ipld_cbor::from_slice(buf).map_err(|e| CarError::Parsing(e.to_string()))?;
         if header.roots.is_empty() {
             return Err(CarError::Parsing("car roots is empty".to_owned()));
         }
@@ -58,9 +56,7 @@ impl CarHeader {
     pub fn encode(&self) -> Result<Vec<u8>, CarError> {
         match *self {
             CarHeader::V1(ref v1) => {
-                let data = DagCborCodec
-                    .encode(v1)
-                    .map_err(|e| CarError::Parsing(e.to_string()))?;
+                let data = ipld_cbor::to_vec(v1).map_err(|e| CarError::Parsing(e.to_string()))?;
                 Ok(data)
             }
             CarHeader::V2() => todo!(),

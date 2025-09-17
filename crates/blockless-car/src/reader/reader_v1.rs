@@ -1,5 +1,5 @@
 #![allow(unused)]
-use cid::Cid;
+use ipld::cid::Cid;
 
 use crate::{error::CarError, header::CarHeader, reader::CarReader, section::Section, Ipld};
 use std::{
@@ -84,7 +84,9 @@ mod test {
             let s_ipld = reader.ipld(r).unwrap();
             let unix_fs: Result<UnixFs, CarError> = s_ipld.try_into();
             assert!(unix_fs.is_ok());
-            if let Ok(fs) = unix_fs { assert_eq!(fs.links.len(), 3) }
+            if let Ok(fs) = unix_fs {
+                assert_eq!(fs.links.len(), 3)
+            }
         }
         let rs = reader.search_file_cid("not-distributed.jpg");
         println!("{rs:?}");

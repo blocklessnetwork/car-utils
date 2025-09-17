@@ -1,6 +1,6 @@
 use std::fmt::Display;
 
-use cid::Cid;
+use ipld::cid::Cid;
 
 use crate::pb::{
     self,

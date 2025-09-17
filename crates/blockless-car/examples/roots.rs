@@ -4,7 +4,7 @@ use blockless_car::{
     unixfs::UnixFs,
     utils::cat_ipld,
 };
-use cid::Cid;
+use ipld::cid::Cid;
 
 /// Cat the file in car file by file id
 /// e.g. ```cargo run -p blockless-car --example roots bafkreiabltrd5zm73pvi7plq25pef3hm7jxhbi3kv4hapegrkfpkqtkbme```

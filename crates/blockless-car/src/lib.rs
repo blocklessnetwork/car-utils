@@ -11,8 +11,19 @@ pub mod writer;
 
 pub use codec::Decoder;
 pub use header::CarHeader;
+use multihash_codetable::{Blake2b256, Sha2_256};
+use multihash_derive::MultihashDigest;
 
-pub type Ipld = ipld::Ipld;
+pub type Ipld = ipld::ipld::Ipld;
 
-// re-export hasher codec types
-pub use multicodec::Codec;
+// Define a custom multihash code table, so that no external types leak into public interfaces.
+#[derive(Copy, Clone, Debug, Eq, MultihashDigest, PartialEq)]
+#[mh(alloc_size = 64)]
+pub enum MultihashCode {
+    /// SHA-256 (32-byte hash size)
+    #[mh(code = 0x12, hasher = Sha2_256)]
+    Sha2_256,
+    /// BLAKE2b-256 (32-byte hash size)
+    #[mh(code = 0xb220, hasher = Blake2b256)]
+    Blake2b256,
+}

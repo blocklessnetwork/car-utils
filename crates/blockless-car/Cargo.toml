@@ -14,15 +14,17 @@ repository = "https://github.com/blocklessnetwork/car-utils"
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
 
 [dependencies]
-ipld = { version = "0.16.0", package = "libipld" }
-ipld-cbor = { version = "0.16.0", package = "libipld-cbor" }
+ipld = { version = "0.4.2", package = "ipld-core" }
+ipld-cbor = { version = "0.6.4", package = "serde_ipld_dagcbor" }
+ipld-pb = { version = "0.2.2", package = "ipld-dagpb" }
+multihash-codetable = { version = "0.1.4", features = ["sha2", "blake2b"] }
+multihash-derive = "0.9.1"
 thiserror = "1"
-cid = "0.10"
 integer-encoding = "4.0"
 quick-protobuf = { default-features = false, features = [
     "std",
 ], version = "0.8" }
-multicodec = "0.1.0"
+serde = { version = "1.0.223", features = ["derive"] }
 
 [dev-dependencies]
 tempdir = "0.3.7"

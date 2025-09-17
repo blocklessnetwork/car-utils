@@ -9,15 +9,15 @@ use crate::{
     codec::Encoder,
     error::CarError,
     header::CarHeaderV1,
+    reader::RAW_CODE,
     unixfs::{FileType, Link, UnixFs},
     writer::{CarWriter, CarWriterV1, WriteStream},
-    CarHeader, Ipld,
+    CarHeader, Ipld, MultihashCode,
 };
-use cid::{
-    multihash::{Blake2b256, Code, Hasher, Multihash, MultihashDigest, Sha2_256},
-    Cid,
-};
-use ipld::{pb::DagPbCodec, prelude::Codec, raw::RawCodec};
+use ipld::cid::{multihash::Multihash, Cid};
+use ipld_pb::DAG_PB_CODE;
+use multihash_codetable::MultihashDigest;
+use multihash_derive::Hasher;
 
 type WalkPath = (Rc<PathBuf>, Option<usize>);
 type WalkPathCache = HashMap<Rc<PathBuf>, UnixFs>;
@@ -32,7 +32,7 @@ const MAX_LINK_COUNT: usize = 174;
 pub fn pack_files<T>(
     path: impl AsRef<Path>,
     to_carfile: T,
-    hasher_codec: multicodec::Codec,
+    hasher_code: MultihashCode,
     no_wrap_file: bool,
 ) -> Result<Cid, CarError>
 where
@@ -43,7 +43,7 @@ where
         return Err(CarError::IO(io::ErrorKind::NotFound.into()));
     }
     // ensure sufficient file block size for head, after the root cid generated using the content, fill back the head.
-    let mut root_cid = empty_pb_cid(hasher_codec);
+    let mut root_cid = empty_pb_cid(hasher_code);
     let header = CarHeader::new_v1(vec![root_cid]);
     let mut writer = CarWriterV1::new(to_carfile, header);
 
@@ -51,7 +51,7 @@ where
         // if the source is a file then do not walk directory tree, process the file directly
         let mut file = fs::OpenOptions::new().read(true).open(&src_path)?;
         let file_size = file.metadata()?.len() as usize;
-        let (hash, size) = process_file(&mut file, &mut writer, file_size, hasher_codec)?;
+        let (hash, size) = process_file(&mut file, &mut writer, file_size, hasher_code)?;
         if no_wrap_file {
             root_cid = hash;
         } else {
@@ -68,10 +68,8 @@ where
                 ..Default::default()
             };
             let dir_ipld = unix_fs.encode()?;
-            let bs = DagPbCodec
-                .encode(&dir_ipld)
-                .map_err(|e| CarError::Parsing(e.to_string()))?;
-            let cid = pb_cid(&bs, hasher_codec);
+            let bs = ipld_pb::from_ipld(&dir_ipld).map_err(|e| CarError::Parsing(e.to_string()))?;
+            let cid = pb_cid(&bs, hasher_code);
             writer.write_block(cid, bs)?;
             root_cid = cid;
         }
@@ -85,13 +83,12 @@ where
                 &mut writer,
                 walk_path,
                 &mut path_cache,
-                hasher_codec,
+                hasher_code,
             )?;
         }
         // add an additional top node like in go-car
         let root_node = path_cache.get(&src_path).unwrap();
-        let tsize: u64 = DagPbCodec
-            .encode(&root_node.encode()?)
+        let tsize: u64 = ipld_pb::from_ipld(&root_node.encode()?)
             .map_err(|e| CarError::Parsing(e.to_string()))?
             .len() as u64
             + root_node.links.iter().map(|link| link.tsize).sum::<u64>();
@@ -107,10 +104,8 @@ where
             ..Default::default()
         };
         let ipld = unix_fs.encode()?;
-        let bs = DagPbCodec
-            .encode(&ipld)
-            .map_err(|e| CarError::Parsing(e.to_string()))?;
-        root_cid = pb_cid(&bs, hasher_codec);
+        let bs = ipld_pb::from_ipld(&ipld).map_err(|e| CarError::Parsing(e.to_string()))?;
+        root_cid = pb_cid(&bs, hasher_code);
         writer.write_block(root_cid, bs)?;
     }
     let header = CarHeader::V1(CarHeaderV1::new(vec![root_cid]));
@@ -122,52 +117,41 @@ pub fn pack_buffer<W, R>(
     reader: &mut R,
     writer: W,
     size: usize,
-    hasher_codec: multicodec::Codec,
+    hasher_code: MultihashCode,
 ) -> Result<Cid, CarError>
 where
     W: std::io::Write + std::io::Seek,
     R: std::io::Read + std::io::Seek,
 {
-    let header = CarHeader::new_v1(vec![empty_pb_cid(hasher_codec)]);
+    let header = CarHeader::new_v1(vec![empty_pb_cid(hasher_code)]);
     let mut writer = CarWriterV1::new(writer, header);
-    let (hash, _) = process_file(reader, &mut writer, size, hasher_codec)?;
+    let (hash, _) = process_file(reader, &mut writer, size, hasher_code)?;
     let header = CarHeader::V1(CarHeaderV1::new(vec![hash]));
     writer.rewrite_header(header)?;
     Ok(hash)
 }
 
-trait HasherCodec {
-    fn codec(&self) -> multicodec::Codec;
-}
-
-impl HasherCodec for Sha2_256 {
-    fn codec(&self) -> multicodec::Codec {
-        multicodec::Codec::Sha2_256
+fn hasher_from_code(hasher_code: MultihashCode) -> Box<dyn Hasher> {
+    match hasher_code {
+        MultihashCode::Sha2_256 => Box::new(multihash_codetable::Sha2_256::default()),
+        MultihashCode::Blake2b256 => Box::new(multihash_codetable::Blake2b256::default()),
     }
 }
 
-impl HasherCodec for Blake2b256 {
-    fn codec(&self) -> multicodec::Codec {
-        multicodec::Codec::Blake2b_256
-    }
-}
-
-fn cid_gen<H: Hasher + Default + HasherCodec>(
-) -> impl FnMut(WriteStream) -> Option<Result<Cid, CarError>> {
-    let mut hasher = H::default();
+fn cid_gen(hasher_code: MultihashCode) -> impl FnMut(WriteStream) -> Option<Result<Cid, CarError>> {
+    let mut hasher = hasher_from_code(hasher_code);
     move |w: WriteStream| match w {
         WriteStream::Bytes(bs) => {
             hasher.update(bs);
             None
         }
         WriteStream::End => {
-            let code = hasher.codec();
             let bs = hasher.finalize();
-            let h = match Multihash::wrap(code.code() as u64, bs) {
+            let h = match Multihash::wrap(hasher_code.into(), bs) {
                 Ok(h) => h,
                 Err(e) => return Some(Err(CarError::Parsing(e.to_string()))),
             };
-            Some(Ok(Cid::new_v1(RawCodec.into(), h)))
+            Some(Ok(Cid::new_v1(RAW_CODE, h)))
         }
     }
 }
@@ -176,33 +160,27 @@ fn stream_block<R, W>(
     writer: &mut CarWriterV1<W>,
     stream_len: usize,
     r: &mut R,
-    hasher_codec: multicodec::Codec,
+    hasher_code: MultihashCode,
 ) -> Result<Cid, CarError>
 where
     W: std::io::Write + std::io::Seek,
     R: std::io::Read + std::io::Seek,
 {
-    match hasher_codec {
-        multicodec::Codec::Sha2_256 => writer.stream_block(cid_gen::<Sha2_256>(), stream_len, r),
-        multicodec::Codec::Blake2b_256 => {
-            writer.stream_block(cid_gen::<Blake2b256>(), stream_len, r)
-        }
-        _ => unimplemented!(),
-    }
+    writer.stream_block(cid_gen(hasher_code), stream_len, r)
 }
 
 fn process_file<W, R>(
     reader: &mut R,
     writer: &mut CarWriterV1<W>,
     size: usize,
-    hasher_codec: multicodec::Codec,
+    hasher_code: MultihashCode,
 ) -> Result<(Cid, Size), CarError>
 where
     W: std::io::Write + std::io::Seek,
     R: std::io::Read + std::io::Seek,
 {
     if size < MAX_SECTION_SIZE {
-        Ok((stream_block(writer, size, reader, hasher_codec)?, size))
+        Ok((stream_block(writer, size, reader, hasher_code)?, size))
     } else {
         let mut secs = size / MAX_SECTION_SIZE;
         if size % MAX_SECTION_SIZE > 0 {
@@ -217,7 +195,7 @@ where
                     size % MAX_SECTION_SIZE
                 };
                 block_sizes.push(size as u64);
-                let cid = stream_block(writer, size, reader, hasher_codec);
+                let cid = stream_block(writer, size, reader, hasher_code);
                 cid.map(|cid| Link {
                     hash: cid,
                     file_type: FileType::Raw,
@@ -248,11 +226,9 @@ where
                     ..Default::default()
                 };
                 let ipld = unix_fs.encode()?;
-                let bs = DagPbCodec
-                    .encode(&ipld)
-                    .map_err(|e| CarError::Parsing(e.to_string()))?;
+                let bs = ipld_pb::from_ipld(&ipld).map_err(|e| CarError::Parsing(e.to_string()))?;
                 let size = links_size + bs.len() as u64;
-                let cid = pb_cid(&bs, hasher_codec);
+                let cid = pb_cid(&bs, hasher_code);
                 writer.write_block(cid, bs)?;
                 let new_link = Link {
                     hash: cid,
@@ -275,11 +251,9 @@ where
             ..Default::default()
         };
         let file_ipld = unix_fs.encode()?;
-        let bs = DagPbCodec
-            .encode(&file_ipld)
-            .map_err(|e| CarError::Parsing(e.to_string()))?;
+        let bs = ipld_pb::from_ipld(&file_ipld).map_err(|e| CarError::Parsing(e.to_string()))?;
         let size = links_size + bs.len();
-        let cid = pb_cid(&bs, hasher_codec);
+        let cid = pb_cid(&bs, hasher_code);
         writer.write_block(cid, bs)?;
         Ok((cid, size))
     }
@@ -291,7 +265,7 @@ fn process_path<W: std::io::Write + std::io::Seek>(
     writer: &mut CarWriterV1<W>,
     (abs_path, parent_idx): &(Rc<PathBuf>, Option<usize>),
     path_cache: &mut WalkPathCache,
-    hasher_codec: multicodec::Codec,
+    hasher_code: MultihashCode,
 ) -> Result<(), CarError> {
     let unix_fs = path_cache.get_mut(abs_path).unwrap();
     let mut parent_tsize = 0;
@@ -301,7 +275,7 @@ fn process_path<W: std::io::Write + std::io::Seek>(
                 .read(true)
                 .open(&abs_path.join(&link.name))?;
             let file_size = file.metadata()?.len() as usize;
-            let (hash, size) = process_file(&mut file, writer, file_size, hasher_codec)?;
+            let (hash, size) = process_file(&mut file, writer, file_size, hasher_code)?;
             link.hash = hash;
             link.tsize = size as u64;
         }
@@ -315,11 +289,9 @@ fn process_path<W: std::io::Write + std::io::Seek>(
             false => std::cmp::Ordering::Less,
         });
     let fs_ipld: Ipld = unix_fs.encode()?;
-    let bs = DagPbCodec
-        .encode(&fs_ipld)
-        .map_err(|e| CarError::Parsing(e.to_string()))?;
+    let bs = ipld_pb::from_ipld(&fs_ipld).map_err(|e| CarError::Parsing(e.to_string()))?;
     parent_tsize += bs.len() as u64;
-    let cid = pb_cid(&bs, hasher_codec);
+    let cid = pb_cid(&bs, hasher_code);
     if root_path.as_ref() == abs_path.as_ref() {
         *root_cid = cid;
     }
@@ -338,27 +310,19 @@ fn process_path<W: std::io::Write + std::io::Seek>(
     Ok(())
 }
 
-fn digest(data: &[u8], hasher_codec: multicodec::Codec) -> Multihash {
-    match hasher_codec {
-        multicodec::Codec::Sha2_256 => Code::Sha2_256.digest(data),
-        multicodec::Codec::Blake2b_256 => Code::Blake2b256.digest(data),
-        _ => unimplemented!(),
-    }
+#[inline(always)]
+pub fn empty_pb_cid(hasher_code: MultihashCode) -> Cid {
+    pb_cid(&[], hasher_code)
 }
 
 #[inline(always)]
-pub fn empty_pb_cid(hasher_codec: multicodec::Codec) -> Cid {
-    pb_cid(&[], hasher_codec)
+pub fn pb_cid(data: &[u8], hasher_code: MultihashCode) -> Cid {
+    Cid::new_v1(DAG_PB_CODE, hasher_code.digest(data))
 }
 
 #[inline(always)]
-pub fn pb_cid(data: &[u8], hasher_codec: multicodec::Codec) -> Cid {
-    Cid::new_v1(DagPbCodec.into(), digest(data, hasher_codec))
-}
-
-#[inline(always)]
-pub fn raw_cid(data: &[u8], hasher_codec: multicodec::Codec) -> Cid {
-    Cid::new_v1(RawCodec.into(), digest(data, hasher_codec))
+pub fn raw_cid(data: &[u8], hasher_code: MultihashCode) -> Cid {
+    Cid::new_v1(RAW_CODE, hasher_code.digest(data))
 }
 
 /// walk all directory, and record the directory informations.
@@ -491,8 +455,7 @@ mod test {
                 .unwrap(),
         };
 
-        let test_cid =
-            pack_files(&temp_file, &car_file, multicodec::Codec::Sha2_256, false).unwrap();
+        let test_cid = pack_files(&temp_file, &car_file, MultihashCode::Sha2_256, false).unwrap();
         assert_eq!(test_cid, reference);
     }
 
@@ -513,8 +476,7 @@ mod test {
                 .unwrap(),
         };
 
-        let test_cid =
-            pack_files(&temp_file, &car_file, multicodec::Codec::Sha2_256, true).unwrap();
+        let test_cid = pack_files(&temp_file, &car_file, MultihashCode::Sha2_256, true).unwrap();
         assert_eq!(test_cid, reference);
     }
 
@@ -539,8 +501,7 @@ mod test {
                 .unwrap(),
         };
 
-        let test_cid =
-            pack_files(&temp_file, &car_file, multicodec::Codec::Sha2_256, false).unwrap();
+        let test_cid = pack_files(&temp_file, &car_file, MultihashCode::Sha2_256, false).unwrap();
         assert_eq!(test_cid, reference);
     }
 
@@ -560,8 +521,7 @@ mod test {
                 .unwrap(),
         };
 
-        let test_cid =
-            pack_files(&temp_file, &car_file, multicodec::Codec::Sha2_256, true).unwrap();
+        let test_cid = pack_files(&temp_file, &car_file, MultihashCode::Sha2_256, true).unwrap();
         assert_eq!(test_cid, reference);
     }
 
@@ -587,8 +547,7 @@ mod test {
                 .unwrap(),
         };
 
-        let test_cid =
-            pack_files(&root_dir, &car_file, multicodec::Codec::Sha2_256, false).unwrap();
+        let test_cid = pack_files(&root_dir, &car_file, MultihashCode::Sha2_256, false).unwrap();
         assert_eq!(test_cid, reference);
     }
 
@@ -613,8 +572,7 @@ mod test {
                 .unwrap(),
         };
 
-        let test_cid =
-            pack_files(&root_dir, &car_file, multicodec::Codec::Sha2_256, false).unwrap();
+        let test_cid = pack_files(&root_dir, &car_file, MultihashCode::Sha2_256, false).unwrap();
         assert_eq!(test_cid, reference);
     }
 
@@ -666,8 +624,7 @@ mod test {
                 .unwrap(),
         };
 
-        let test_cid =
-            pack_files(&root_dir, &car_file, multicodec::Codec::Sha2_256, false).unwrap();
+        let test_cid = pack_files(&root_dir, &car_file, MultihashCode::Sha2_256, false).unwrap();
         assert_eq!(test_cid, reference);
     }
 
@@ -687,7 +644,7 @@ mod test {
         let size = reader.get_ref().len();
 
         let test_cid =
-            pack_buffer(&mut reader, &mut writer, size, multicodec::Codec::Sha2_256).unwrap();
+            pack_buffer(&mut reader, &mut writer, size, MultihashCode::Sha2_256).unwrap();
 
         let temp_output_dir = TempDir::new("blockless-car-temp-output-dir").unwrap();
         let reference = match get_reference_cid(&temp_file, &temp_output_dir, true) {
